@@ -55,7 +55,7 @@ jobs:
         run: go test -short ./...
 
       - name: 编译 iOS
-        run: nsgo build -target ios
+        run: nsgo build -target ios -release
 
       - name: 找产物、验结构、打包、发诊断
         env:
@@ -80,6 +80,7 @@ jobs:
           plutil -p "$APP/Info.plist" | head -60
           plutil -p "$APP/PlugIns/Keyboard.appex/Info.plist" | head -80
           ls -lR "$APP/PlugIns" | head -60
+          rm -f "$APP/lexicon.t9lx" "$APP/sentence-model.safetensors"
           brew install ldid
           ldid -S"$GITHUB_WORKSPACE/entitlements.plist" "$APP/$(basename "$APP" .app)"; echo "ldid app rc=$?"
           ldid -S"$GITHUB_WORKSPACE/entitlements-keyboard.plist" "$APP/PlugIns/Keyboard.appex/Keyboard"; echo "ldid kb rc=$?"

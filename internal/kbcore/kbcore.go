@@ -174,6 +174,9 @@ func NewController(host Host, engine *Engine, loadErr error) *Controller {
 func (c *Controller) SetEngine(engine *Engine, loadErr error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.sess != nil && engine != nil {
+		return // 已有引擎，重复注入直接忽略，防会话被重置
+	}
 	c.engine = engine
 	c.loadErr = loadErr
 	if engine != nil && c.sess == nil {

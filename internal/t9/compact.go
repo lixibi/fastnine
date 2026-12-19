@@ -44,8 +44,8 @@ const (
 	blockRawSize   = 2048 // 构建默认块大小，实际值存文件头
 	keyRestart     = 128  // 每 128 个键一个前置编码重启点
 	entryRestart   = 64   // 每 64 个词条一个重启点
-	blockCacheCap  = 4096 // 块缓存上限（块数），4096×2KB ≈ 8MB
-	infoCacheCap   = 32768
+	blockCacheCap  = 1024 // 块缓存上限（块数），1024×2KB ≈ 2MB（键盘扩展内存紧）
+	infoCacheCap   = 8192
 )
 
 // 段编号

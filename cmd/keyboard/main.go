@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"log"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"time"
@@ -20,6 +21,10 @@ import (
 )
 
 func main() {
+	// 键盘扩展内存上限只有几十 MB：给 Go 堆设软上限+更勤 GC，
+	// 宁可多回收也别被系统 jetsam 杀掉切回英文键盘。
+	debug.SetMemoryLimit(40 << 20)
+	debug.SetGCPercent(50)
 	if err := nsgo.RunKeyboard(newIME, keyboard.DefaultHeight(312)); err != nil {
 		log.Fatal(err)
 	}
@@ -155,33 +160,10 @@ func (m *ime) view(cx *core.Scope) core.Node {
 	m.setState = sig.Set
 	m.mu.Unlock()
 
-	// 资源回退：文件路径加载失败时经 nsgo assets 读字节再建引擎
-	// （堆多占约 12MB，只作兜底，正常走 appex 内 resources/ 的 mmap）。
-	if !m.ctrl.State().Ready {
-		var lex, model []byte
-		var got int
-		done := func() {
-			got++
-			if got < 2 {
-				return
-			}
-			if eng, err := kbcore.LoadEngineBytes(lex, model); err == nil {
-				m.ctrl.SetEngine(eng, nil)
-			}
-		}
-		cx.ReadAsset("asset:lexicon.t9lx", func(data []byte, err error) {
-			if err == nil {
-				lex = data
-			}
-			done()
-		})
-		cx.ReadAsset("asset:sentence-model.safetensors", func(data []byte, err error) {
-			if err == nil {
-				model = data
-			}
-			done()
-		})
-	}
+	// 注意：这里绝不能做资源加载。view 会被反复调用，旧版在此每次
+	// ReadAsset 读 17MB 并重复建引擎，真机上内存爆掉被系统杀扩展。
+	// 引擎只走 newIME 里的 SharedEngine 单飞文件加载（appex 内
+	// lexicon.t9lx 与可执行文件同目录，mmap 只读不占堆）。
 
 	if m.s.Mode() == keyboard.ModePanel {
 		return m.panelView(sig)
@@ -250,7 +232,7 @@ func (m *ime) candidateBar(sig *core.Signal[kbcore.State]) core.Node {
 							st := sig.Get()
 							switch {
 							case st.Err != "" && !st.Ready:
-								return "词库加载失败"
+								return "词库加载失败：" + st.Err
 							case !st.Ready:
 								return "加载中…"
 							case !st.Composing:
