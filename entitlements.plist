@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- 伪签名用（TrollStore 类高权限安装）。主 app。 -->
+<!-- 伪签名用（巨魔 TrollStore 安装，保留 entitlements）。主 app。
+     变体 C 规范化样式：无 TEAMID 占位，application-identifier=bundle id。 -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
 	<key>application-identifier</key>
-	<string>TEAMID.com.lixining.t9ime</string>
-	<key>com.apple.developer.team-identifier</key>
-	<string>TEAMID</string>
+	<string>com.lixining.t9ime</string>
 	<key>get-task-allow</key>
 	<true/>
 </dict>

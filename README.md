@@ -1,4 +1,4 @@
-# t9ime — 中文九宫格拼音输入法（第七版：nsgo 键盘界面）
+# t9ime — 中文九宫格拼音输入法（v0.2.0：原生 Swift 键盘壳 + Go 核心）
 
 按 Naimer Keyboard 的公式做整句解码：
 
@@ -19,6 +19,23 @@
 
 核心是纯 Go、无 cgo、无任何平台 UI 依赖，为的是能塞进手机键盘扩展。
 目标平台手机（iOS 优先，见「下一步」）。
+
+## iOS 壳路线变更（2026-12-19，v0.2.0）
+
+nsgo 键盘版真机（iOS 16，巨魔安装）主 app 能开、切键盘立刻弹回英文；
+诊断版（无引擎只出 UI）与 A（完全访问）/B（codesign ad-hoc）/C（entitlements
+规范化）三变体全不出界面，死在 appex 启动层。核 nsgo v0.7.0 源码：
+键盘 principal class 是 Go init 里阻塞等 RunKeyboard 后用 purego 动态
+注册的，这条链在真机扩展里起不来，无一改就活的确凿修法。
+
+v0.2.0 起 iOS 改原生壳：`ios/keyboard/` Swift UIInputViewController
+（九宫格+候选栏+符号页，深色灰青同原设计），`ios/app/` 极简容器应用，
+`ios/bridge/` 把 kbcore 编成 c-archive 静态库，JSON 接口
+（init/pressDigit/refreshFull/choose/space/…，上屏动作随回复返回）。
+词库/模型在 appex bundle 内，mmap 只读，引擎后台加载、界面先出。
+CI（`.github/workflows/ios-ipa.yml` + `ci/build_native.py`）在 macOS
+runner 上 swiftc 手工组装 app+appex，ldid 伪签名（变体 C entitlements），
+巨魔安装。nsgo 版代码保留作桌面/Linux 面板，不再出 iOS 包。
 
 ## 怎么跑
 

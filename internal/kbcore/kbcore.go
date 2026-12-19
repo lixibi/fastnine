@@ -138,6 +138,30 @@ func LoadEngineBytes(lexicon, model []byte) (*Engine, error) {
 	return &Engine{dec: dec, model: m, lx: lx, Source: "bytes"}, nil
 }
 
+// LoadEnginePaths 按显式路径建引擎（原生 Swift 键盘壳用：词库/模型在
+// appex bundle 内，宿主把 Bundle 路径传进来）。词库走 mmap 只读；
+// modelPath 为空或文件不存在时无神经重排、只用占位 LM。
+func LoadEnginePaths(lexPath, modelPath string) (*Engine, error) {
+	lx, err := t9.OpenCompactLexicon(lexPath)
+	if err != nil {
+		return nil, fmt.Errorf("打开词库 %s: %w", lexPath, err)
+	}
+	var model *t9.NeuralModel
+	if modelPath != "" {
+		if _, err := os.Stat(modelPath); err == nil {
+			model, err = t9.LoadNeuralModel(modelPath)
+			if err != nil {
+				_ = lx.Close()
+				return nil, fmt.Errorf("加载模型 %s: %w", modelPath, err)
+			}
+		}
+	}
+	dec := t9.NewDecoder(lx, t9.NewFreqBigramScorer(lx, t9.DefaultScorerParams()),
+		t9.DefaultDecoderConfig())
+	return &Engine{dec: dec, model: model, lx: lx,
+		Source: fmt.Sprintf("%s (%s)", lexPath, lx.Source)}, nil
+}
+
 // NewSession 新建一个解码会话（每个键盘 Session 一个）。
 func (e *Engine) NewSession() *t9.Session {
 	return t9.NewSession(e.dec, e.model, t9.DefaultSessionConfig())
