@@ -60,7 +60,7 @@ def main():
     print("archive:", os.path.getsize(archive))
 
     swift_common = ["xcrun", "-sdk", "iphoneos", "swiftc",
-                    "-target", "arm64-apple-ios15.0", "-O",
+                    "-target", "arm64-apple-ios15.0", "-O", "-parse-as-library",
                     "-framework", "UIKit", "-framework", "Foundation"]
 
     # 2) 主 app（极简：启用说明 + 测试输入框）
