@@ -71,3 +71,12 @@ jobs:
             --title "fastnine IPA #$GITHUB_RUN_NUMBER (v0.2.0 原生壳)" \
             --notes "九宫格拼音输入法 iOS IPA v0.2.0（原生 Swift 键盘壳 + Go 解码核心，ldid 伪签名，巨魔安装）。装后：设置→通用→键盘→键盘→添加新键盘，选「九宫格」。" \
           || gh release upload "$TAG" fastnine.ipa diag.txt --clobber
+
+      - name: 失败时发布诊断日志
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="diag-$GITHUB_RUN_NUMBER"
+          gh release create "$TAG" diag.txt --title "diag $GITHUB_RUN_NUMBER" --notes "构建失败诊断" \
+          || gh release upload "$TAG" diag.txt --clobber
