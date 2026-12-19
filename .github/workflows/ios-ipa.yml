@@ -1,6 +1,8 @@
-# GitHub Actions macOS runner 编译 iOS IPA。
-# 仓库只存文本（代码+词库YAML）；词库二进制与神经模型在 CI 现生成/现下载。
-# 产出未签名/伪签名 IPA，用户用高权限方式（TrollStore 类）安装。
+# GitHub Actions macOS runner 编译 iOS IPA（原生 Swift 壳 + Go 核心）。
+# nsgo 键盘运行时真机 appex 起不来（诊断版/A/B/C 全不出界面），
+# v0.2.0 起 iOS 改原生 UIInputViewController + Go c-archive 静态库。
+# 仓库只存文本；词库二进制与神经模型在 CI 现生成/现下载。
+# 产出 ldid 伪签名 IPA，用户用巨魔（TrollStore）安装。
 name: ios-ipa
 
 on:
@@ -45,97 +47,19 @@ jobs:
           cp resources/lexicon.t9lx data/
           ls -l resources/
 
-      - name: 安装 nsgo 工具
-        run: |
-          go install github.com/nsgo-dev/nsgo/cmd/nsgo@v0.7.0
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-          nsgo version || nsgo --version || true
-
       - name: 单元测试
         run: go test -short ./...
 
-      - name: 编译 iOS
-        run: nsgo build -target ios -release
-
-      - name: 找产物、验结构、打包、发诊断
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: 原生壳组装 IPA（Swift 主 app + 键盘 appex + Go 静态库）
         run: |
-          set +e
-          exec > >(tee diag.txt) 2>&1
-          set -x
-          find . -maxdepth 5 \( -name '*.ipa' -o -name '*.app' -o -name '*.appex' \) -print
-          ls -la; ls -laR dist 2>/dev/null | head -100
-          IPA=$(find . -name '*.ipa' -not -path './.git/*' | head -1)
-          rm -rf /tmp/ipa-sign && mkdir /tmp/ipa-sign
-          if [ -n "$IPA" ]; then unzip -q "$IPA" -d /tmp/ipa-sign; fi
-          if [ ! -d /tmp/ipa-sign/Payload ]; then
-            APPDIR=$(find . -name '*.app' -not -path './.git/*' | head -1)
-            echo "APPDIR=$APPDIR"
-            if [ -n "$APPDIR" ]; then mkdir -p /tmp/ipa-sign/Payload; cp -R "$APPDIR" /tmp/ipa-sign/Payload/; fi
-          fi
-          APP=$(echo /tmp/ipa-sign/Payload/*.app)
-          echo "APP=$APP"
-          find "$APP" | head -80
-          plutil -p "$APP/Info.plist" | head -60
-          plutil -p "$APP/PlugIns/Keyboard.appex/Info.plist" | head -80
-          ls -lR "$APP/PlugIns" | head -60
-          rm -f "$APP/lexicon.t9lx" "$APP/sentence-model.safetensors"
           brew install ldid
-          ldid -S"$GITHUB_WORKSPACE/entitlements.plist" "$APP/$(basename "$APP" .app)"; echo "ldid app rc=$?"
-          ldid -S"$GITHUB_WORKSPACE/entitlements-keyboard.plist" "$APP/PlugIns/Keyboard.appex/Keyboard"; echo "ldid kb rc=$?"
-          (cd /tmp/ipa-sign && zip -qr "$GITHUB_WORKSPACE/fastnine.ipa" Payload); echo "zip rc=$?"
-          ls -l "$GITHUB_WORKSPACE/fastnine.ipa"; shasum -a 256 "$GITHUB_WORKSPACE/fastnine.ipa"
-          unzip -l "$GITHUB_WORKSPACE/fastnine.ipa" | head -50
-          set +x
-          TAG="diag-$GITHUB_RUN_NUMBER"
-          gh release create "$TAG" diag.txt fastnine.ipa --title "diag $GITHUB_RUN_NUMBER" --notes "诊断" || gh release upload "$TAG" diag.txt fastnine.ipa --clobber
+          python3 ci/build_native.py "$GITHUB_WORKSPACE/fastnine.ipa" 2>&1 | tee diag.txt
           test -f "$GITHUB_WORKSPACE/fastnine.ipa"
-
-      - name: 编译诊断版（无引擎，只验 appex 启动层）
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -e
-          find . -name '*.ipa' -not -path './.git/*' -not -name 'fastnine.ipa' -delete
-          find . -name '*.app' -not -path './.git/*' -type d -exec rm -rf {} + 2>/dev/null || true
-          nsgo build -target ios -release -ldflags "-X main.diagMode=1"
-          rm -rf /tmp/ipa-diag && mkdir -p /tmp/ipa-diag/Payload
-          APPDIR=$(find . -name '*.app' -not -path './.git/*' | head -1)
-          echo "APPDIR=$APPDIR"
-          cp -R "$APPDIR" /tmp/ipa-diag/Payload/
-          APP=$(echo /tmp/ipa-diag/Payload/*.app)
-          # 诊断版不带词库/模型：appex 内也不留，彻底切分引擎加载
-          rm -f "$APP/lexicon.t9lx" "$APP/sentence-model.safetensors" \
-                "$APP/PlugIns/Keyboard.appex/lexicon.t9lx" \
-                "$APP/PlugIns/Keyboard.appex/sentence-model.safetensors"
-          plutil -p "$APP/PlugIns/Keyboard.appex/Info.plist" | head -40
-          find "$APP" | head -40
-          ldid -S"$GITHUB_WORKSPACE/entitlements.plist" "$APP/$(basename "$APP" .app)"; echo "ldid app rc=$?"
-          ldid -S"$GITHUB_WORKSPACE/entitlements-keyboard.plist" "$APP/PlugIns/Keyboard.appex/Keyboard"; echo "ldid kb rc=$?"
-          (cd /tmp/ipa-diag && zip -qr "$GITHUB_WORKSPACE/fastnine-diag.ipa" Payload)
-          ls -l "$GITHUB_WORKSPACE/fastnine-diag.ipa"; shasum -a 256 "$GITHUB_WORKSPACE/fastnine-diag.ipa"
-          unzip -l "$GITHUB_WORKSPACE/fastnine-diag.ipa" | head -30
-
-      - name: 派生 A/B/C 变体（诊断内容，只改签名/open_access/entitlements）
-        run: |
-          set -e
-          APPDIR=$(find . -name '*.app' -not -path './.git/*' | head -1)
-          echo "APPDIR=$APPDIR"
-          python3 ci/make_variants.py "$APPDIR" "$GITHUB_WORKSPACE"
-          ls -l fastnine-a.ipa fastnine-b.ipa fastnine-c.ipa
-          shasum -a 256 fastnine-a.ipa fastnine-b.ipa fastnine-c.ipa
-          for f in fastnine-a.ipa fastnine-b.ipa fastnine-c.ipa; do echo "== $f"; unzip -l "$f"; done
 
       - uses: actions/upload-artifact@v4
         with:
           name: fastnine-ipa
-          path: |
-            fastnine.ipa
-            fastnine-diag.ipa
-            fastnine-a.ipa
-            fastnine-b.ipa
-            fastnine-c.ipa
+          path: fastnine.ipa
           if-no-files-found: error
 
       - name: 发布到 Release（公开可下载，免 artifact 认证）
@@ -143,7 +67,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="ipa-$GITHUB_RUN_NUMBER"
-          gh release create "$TAG" fastnine.ipa fastnine-diag.ipa fastnine-a.ipa fastnine-b.ipa fastnine-c.ipa \
-            --title "fastnine IPA #$GITHUB_RUN_NUMBER" \
-            --notes "九宫格拼音输入法 iOS IPA（伪签名，高权限安装）。装后：设置→通用→键盘→键盘→添加新键盘，选「九宫格」。" \
-          || gh release upload "$TAG" fastnine.ipa fastnine-diag.ipa fastnine-a.ipa fastnine-b.ipa fastnine-c.ipa --clobber
+          gh release create "$TAG" fastnine.ipa diag.txt \
+            --title "fastnine IPA #$GITHUB_RUN_NUMBER (v0.2.0 原生壳)" \
+            --notes "九宫格拼音输入法 iOS IPA v0.2.0（原生 Swift 键盘壳 + Go 解码核心，ldid 伪签名，巨魔安装）。装后：设置→通用→键盘→键盘→添加新键盘，选「九宫格」。" \
+          || gh release upload "$TAG" fastnine.ipa diag.txt --clobber
