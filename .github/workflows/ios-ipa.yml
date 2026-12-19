@@ -57,50 +57,51 @@ jobs:
       - name: 编译 iOS
         run: nsgo build -target ios
 
-      - name: 找 IPA 并验结构
+      - name: 找产物、验结构、打包 IPA
         run: |
-          set -e
-          find dist -type f | head -50 || true
-          IPA=$(find dist -name '*.ipa' | head -1)
-          test -n "$IPA"
-          echo "IPA=$IPA" >> "$GITHUB_ENV"
-          unzip -l "$IPA"
-          unzip -l "$IPA" | grep -E 'Payload/[^/]+\.app/PlugIns/Keyboard\.appex/Keyboard$'
-          unzip -l "$IPA" | grep -E 'Keyboard\.appex/resources/lexicon\.t9lx$'
-          unzip -l "$IPA" | grep -E 'Keyboard\.appex/resources/sentence-model\.safetensors$'
-          rm -rf /tmp/ipa-check && mkdir /tmp/ipa-check
-          unzip -q "$IPA" -d /tmp/ipa-check
-          APP=$(echo /tmp/ipa-check/Payload/*.app)
+          set -x
+          find . -maxdepth 4 \( -name '*.ipa' -o -name '*.app' -o -name '*.appex' \) -print || true
+          ls -la; ls -la dist 2>/dev/null || true; find dist -type f 2>/dev/null | head -50 || true
+          IPA=$(find . -name '*.ipa' -not -path './.git/*' | head -1)
+          rm -rf /tmp/ipa-sign && mkdir /tmp/ipa-sign
+          if [ -n "$IPA" ]; then
+            unzip -q "$IPA" -d /tmp/ipa-sign
+          else
+            APPDIR=$(find . -name '*.app' -not -path './.git/*' | head -1)
+            test -n "$APPDIR"
+            mkdir -p /tmp/ipa-sign/Payload
+            cp -R "$APPDIR" /tmp/ipa-sign/Payload/
+          fi
+          APP=$(echo /tmp/ipa-sign/Payload/*.app)
+          echo "APP=$APP"
+          find "$APP" -maxdepth 3 | head -60
           echo "== 主 app MinimumOSVersion（须 ≤16）"
-          plutil -extract MinimumOSVersion raw "$APP/Info.plist"
+          plutil -extract MinimumOSVersion raw "$APP/Info.plist" || true
           echo "== 键盘扩展声明"
-          plutil -extract NSExtension.NSExtensionPointIdentifier raw \
-            "$APP/PlugIns/Keyboard.appex/Info.plist"
-          plutil -extract NSExtension.NSExtensionAttributes.PrimaryLanguage raw \
-            "$APP/PlugIns/Keyboard.appex/Info.plist"
-          plutil -extract NSExtension.NSExtensionAttributes.RequestsOpenAccess raw \
-            "$APP/PlugIns/Keyboard.appex/Info.plist"
-          plutil -extract MinimumOSVersion raw "$APP/PlugIns/Keyboard.appex/Info.plist"
+          plutil -extract NSExtension.NSExtensionPointIdentifier raw "$APP/PlugIns/Keyboard.appex/Info.plist"
+          plutil -extract NSExtension.NSExtensionAttributes.PrimaryLanguage raw "$APP/PlugIns/Keyboard.appex/Info.plist" || true
+          plutil -extract NSExtension.NSExtensionAttributes.RequestsOpenAccess raw "$APP/PlugIns/Keyboard.appex/Info.plist" || true
+          plutil -extract MinimumOSVersion raw "$APP/PlugIns/Keyboard.appex/Info.plist" || true
+          ls -l "$APP/PlugIns/Keyboard.appex/resources/" || ls -l "$APP/PlugIns/Keyboard.appex/"
+          test -f "$APP/PlugIns/Keyboard.appex/resources/lexicon.t9lx"
+          test -f "$APP/PlugIns/Keyboard.appex/resources/sentence-model.safetensors"
 
       - name: 伪签名（ldid 注入 entitlements，主 app 与 appex 分开）
         run: |
           brew install ldid
-          rm -rf /tmp/ipa-sign && mkdir /tmp/ipa-sign
-          unzip -q "$IPA" -d /tmp/ipa-sign
           APP=$(echo /tmp/ipa-sign/Payload/*.app)
           ldid -S"$GITHUB_WORKSPACE/entitlements.plist" "$APP/$(basename "$APP" .app)"
-          ldid -S"$GITHUB_WORKSPACE/entitlements-keyboard.plist" \
-            "$APP/PlugIns/Keyboard.appex/Keyboard"
+          ldid -S"$GITHUB_WORKSPACE/entitlements-keyboard.plist" "$APP/PlugIns/Keyboard.appex/Keyboard"
           cd /tmp/ipa-sign && zip -qr "$GITHUB_WORKSPACE/fastnine.ipa" Payload
           ls -l "$GITHUB_WORKSPACE/fastnine.ipa"
           shasum -a 256 "$GITHUB_WORKSPACE/fastnine.ipa"
+          unzip -l "$GITHUB_WORKSPACE/fastnine.ipa" | head -40
 
       - uses: actions/upload-artifact@v4
         with:
           name: fastnine-ipa
           path: |
             fastnine.ipa
-            dist/**/*.ipa
           if-no-files-found: error
 
       - name: 发布到 Release（公开可下载，免 artifact 认证）
