@@ -1,0 +1,21 @@
+name: 九宫格
+id: com.lixining.t9ime
+version: 0.1.0
+appearance: dark
+
+keyboard:
+  main: ./cmd/keyboard
+  # id 默认派生为 com.lixining.t9ime.keyboard
+  name: 九宫格
+  language: zh-Hans
+  open_access: false
+  ascii_capable: true
+  layout: us
+  symbol: 九
+  description: 九宫格拼音输入法（整句解码 + 神经重排，离线）
+
+dev:
+  target: native
+
+build:
+  targets: [ios, ios_simulator, linux_x64]

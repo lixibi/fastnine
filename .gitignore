@@ -1,0 +1,10 @@
+# 本地构建缓存与产物，不进仓库（2026-12-19 推送前审计加）
+gotmp/
+.nsgo/
+dist/
+*.test
+t9ime-unsigned.ipa
+.DS_Store
+*.t9lx
+*.safetensors
+data/*.dict.yaml
