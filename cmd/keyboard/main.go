@@ -20,6 +20,14 @@ import (
 	"t9ime/internal/kbcore"
 )
 
+// diagMode 由诊断构建经 -ldflags "-X main.diagMode=1" 注入：
+// 诊断版完全不建控制器、不加载词库/模型，只渲染九宫格 UI，
+// 用来切分「appex 启动层死」还是「引擎加载死」。
+var diagMode string
+
+// versionLabel 显示在候选栏，用户截图即可确认装的是哪一版。
+const versionLabel = "v0.1.2"
+
 func main() {
 	// 键盘扩展内存上限只有几十 MB：给 Go 堆设软上限+更勤 GC，
 	// 宁可多回收也别被系统 jetsam 杀掉切回英文键盘。
@@ -59,6 +67,9 @@ type ime struct {
 }
 
 func newIME(s *keyboard.Session) keyboard.Instance {
+	if diagMode == "1" {
+		return diagInstance(s)
+	}
 	m := &ime{s: s}
 	m.ctrl = kbcore.NewController(s, nil, nil)
 	m.ctrl.OnChange = func(st kbcore.State) {
@@ -236,7 +247,7 @@ func (m *ime) candidateBar(sig *core.Signal[kbcore.State]) core.Node {
 							case !st.Ready:
 								return "加载中…"
 							case !st.Composing:
-								return "九宫格拼音"
+								return "九宫格拼音 " + versionLabel
 							default:
 								return ""
 							}
@@ -485,4 +496,68 @@ func (m *ime) panelView(sig *core.Signal[kbcore.State]) core.Node {
 			m.candidateBar(sig),
 		},
 	}
+}
+
+// diagInstance 诊断版键盘：不碰 kbcore/词库/模型，候选栏写死版本标识，
+// 九宫格按键直接 insertText。能弹出=appex 启动层与 nsgo 运行时没问题，
+// 问题在引擎加载；弹不出=扩展/签名/运行时初始化层的问题。
+func diagInstance(s *keyboard.Session) keyboard.Instance {
+	key := func(label string, press func()) core.Node {
+		return base.Button{
+			Label: label,
+			Style: core.Style{
+				FlexGrow:       1,
+				Height:         core.Pt(52),
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifyCenter,
+				Background:     colKey,
+				CornerRadius:   8,
+			},
+			Children: []core.Node{
+				core.Text{Content: label, Style: core.Style{Color: colText, FontSize: 19}},
+			},
+			OnPress: func(core.PressEvent) { press() },
+		}
+	}
+	digit := func(d string) core.Node {
+		return key(d, func() { s.InsertText(d) })
+	}
+	view := func(cx *core.Scope) core.Node {
+		s.SetHeight(312)
+		return core.View{
+			Style: core.Style{
+				Width:      core.Pct(100),
+				Height:     core.Pct(100),
+				Padding:    core.All(6),
+				Gap:        6,
+				Background: colBG,
+			},
+			Children: []core.Node{
+				core.View{
+					Style: core.Style{
+						Height:         core.Pt(44),
+						Direction:      core.Row,
+						AlignItems:     core.AlignCenter,
+						JustifyContent: core.JustifyCenter,
+						Background:     colBar,
+					},
+					Children: []core.Node{
+						core.Text{
+							Content: "诊断版 v0.1.2-diag：键盘活了（无词库）",
+							Style:   core.Style{Color: colAccent, FontSize: 16},
+						},
+					},
+				},
+				rowNode([]core.Node{digit("1"), digit("2"), digit("3")}),
+				rowNode([]core.Node{digit("4"), digit("5"), digit("6")}),
+				rowNode([]core.Node{digit("7"), digit("8"), digit("9")}),
+				rowNode([]core.Node{
+					key("切换", func() { s.NextInputMode() }),
+					key("0", func() { s.InsertText("0") }),
+					key("删除", func() { s.DeleteBackward(1) }),
+				}),
+			},
+		}
+	}
+	return keyboard.Instance{View: view}
 }

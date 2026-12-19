@@ -92,11 +92,37 @@ jobs:
           gh release create "$TAG" diag.txt fastnine.ipa --title "diag $GITHUB_RUN_NUMBER" --notes "诊断" || gh release upload "$TAG" diag.txt fastnine.ipa --clobber
           test -f "$GITHUB_WORKSPACE/fastnine.ipa"
 
+      - name: 编译诊断版（无引擎，只验 appex 启动层）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          find . -name '*.ipa' -not -path './.git/*' -not -name 'fastnine.ipa' -delete
+          find . -name '*.app' -not -path './.git/*' -type d -exec rm -rf {} + 2>/dev/null || true
+          nsgo build -target ios -release -ldflags "-X main.diagMode=1"
+          rm -rf /tmp/ipa-diag && mkdir -p /tmp/ipa-diag/Payload
+          APPDIR=$(find . -name '*.app' -not -path './.git/*' | head -1)
+          echo "APPDIR=$APPDIR"
+          cp -R "$APPDIR" /tmp/ipa-diag/Payload/
+          APP=$(echo /tmp/ipa-diag/Payload/*.app)
+          # 诊断版不带词库/模型：appex 内也不留，彻底切分引擎加载
+          rm -f "$APP/lexicon.t9lx" "$APP/sentence-model.safetensors" \
+                "$APP/PlugIns/Keyboard.appex/lexicon.t9lx" \
+                "$APP/PlugIns/Keyboard.appex/sentence-model.safetensors"
+          plutil -p "$APP/PlugIns/Keyboard.appex/Info.plist" | head -40
+          find "$APP" | head -40
+          ldid -S"$GITHUB_WORKSPACE/entitlements.plist" "$APP/$(basename "$APP" .app)"; echo "ldid app rc=$?"
+          ldid -S"$GITHUB_WORKSPACE/entitlements-keyboard.plist" "$APP/PlugIns/Keyboard.appex/Keyboard"; echo "ldid kb rc=$?"
+          (cd /tmp/ipa-diag && zip -qr "$GITHUB_WORKSPACE/fastnine-diag.ipa" Payload)
+          ls -l "$GITHUB_WORKSPACE/fastnine-diag.ipa"; shasum -a 256 "$GITHUB_WORKSPACE/fastnine-diag.ipa"
+          unzip -l "$GITHUB_WORKSPACE/fastnine-diag.ipa" | head -30
+
       - uses: actions/upload-artifact@v4
         with:
           name: fastnine-ipa
           path: |
             fastnine.ipa
+            fastnine-diag.ipa
           if-no-files-found: error
 
       - name: 发布到 Release（公开可下载，免 artifact 认证）
@@ -104,7 +130,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="ipa-$GITHUB_RUN_NUMBER"
-          gh release create "$TAG" fastnine.ipa \
+          gh release create "$TAG" fastnine.ipa fastnine-diag.ipa \
             --title "fastnine IPA #$GITHUB_RUN_NUMBER" \
             --notes "九宫格拼音输入法 iOS IPA（伪签名，高权限安装）。装后：设置→通用→键盘→键盘→添加新键盘，选「九宫格」。" \
-          || gh release upload "$TAG" fastnine.ipa --clobber
+          || gh release upload "$TAG" fastnine.ipa fastnine-diag.ipa --clobber

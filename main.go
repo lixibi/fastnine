@@ -8,6 +8,10 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
+// diagMode 由诊断构建经 -ldflags "-X main.diagMode=1" 注入（与键盘
+// 扩展同名变量，链接器对两个 main 包都设值）。诊断版标题带标识。
+var diagMode string
+
 func main() {
 	nsgo.Run(Root, nsgo.Appearance(core.AppearanceDark))
 }
@@ -47,8 +51,13 @@ func Root(cx *core.Scope) core.Node {
 		},
 		Children: []core.Node{
 			core.Text{
-				Content: "九宫格拼音",
-				Style:   core.Style{Color: colText, FontSize: 28},
+				ContentFunc: func() string {
+					if diagMode == "1" {
+						return "九宫格拼音 v0.1.2-diag 诊断版"
+					}
+					return "九宫格拼音 v0.1.2"
+				},
+				Style: core.Style{Color: colText, FontSize: 28},
 			},
 			core.Text{
 				Content: "九键整句解码 + 神经重排，模糊音只扣分不关闭，完全离线，不需要完全访问。",
