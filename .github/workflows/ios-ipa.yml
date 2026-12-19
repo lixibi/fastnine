@@ -117,12 +117,25 @@ jobs:
           ls -l "$GITHUB_WORKSPACE/fastnine-diag.ipa"; shasum -a 256 "$GITHUB_WORKSPACE/fastnine-diag.ipa"
           unzip -l "$GITHUB_WORKSPACE/fastnine-diag.ipa" | head -30
 
+      - name: 派生 A/B/C 变体（诊断内容，只改签名/open_access/entitlements）
+        run: |
+          set -e
+          APPDIR=$(find . -name '*.app' -not -path './.git/*' | head -1)
+          echo "APPDIR=$APPDIR"
+          python3 ci/make_variants.py "$APPDIR" "$GITHUB_WORKSPACE"
+          ls -l fastnine-a.ipa fastnine-b.ipa fastnine-c.ipa
+          shasum -a 256 fastnine-a.ipa fastnine-b.ipa fastnine-c.ipa
+          for f in fastnine-a.ipa fastnine-b.ipa fastnine-c.ipa; do echo "== $f"; unzip -l "$f"; done
+
       - uses: actions/upload-artifact@v4
         with:
           name: fastnine-ipa
           path: |
             fastnine.ipa
             fastnine-diag.ipa
+            fastnine-a.ipa
+            fastnine-b.ipa
+            fastnine-c.ipa
           if-no-files-found: error
 
       - name: 发布到 Release（公开可下载，免 artifact 认证）
@@ -130,7 +143,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="ipa-$GITHUB_RUN_NUMBER"
-          gh release create "$TAG" fastnine.ipa fastnine-diag.ipa \
+          gh release create "$TAG" fastnine.ipa fastnine-diag.ipa fastnine-a.ipa fastnine-b.ipa fastnine-c.ipa \
             --title "fastnine IPA #$GITHUB_RUN_NUMBER" \
             --notes "九宫格拼音输入法 iOS IPA（伪签名，高权限安装）。装后：设置→通用→键盘→键盘→添加新键盘，选「九宫格」。" \
-          || gh release upload "$TAG" fastnine.ipa fastnine-diag.ipa --clobber
+          || gh release upload "$TAG" fastnine.ipa fastnine-diag.ipa fastnine-a.ipa fastnine-b.ipa fastnine-c.ipa --clobber
