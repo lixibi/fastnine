@@ -1,0 +1,114 @@
+# GitHub Actions macOS runner 编译 iOS IPA。
+# 仓库只存文本（代码+词库YAML）；词库二进制与神经模型在 CI 现生成/现下载。
+# 产出未签名/伪签名 IPA，用户用高权限方式（TrollStore 类）安装。
+name: ios-ipa
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+
+      - name: 下载词库源文件并校验 sha256（白霜拼音 rime-frost，GPL-3.0）
+        run: |
+          curl -fL -o data/base.dict.yaml \
+            https://raw.githubusercontent.com/gaboolic/rime-frost/master/cn_dicts/base.dict.yaml
+          curl -fL -o data/8105.dict.yaml \
+            https://raw.githubusercontent.com/gaboolic/rime-frost/master/cn_dicts/8105.dict.yaml
+          echo "819cdc83e84889a6eebc4a97e46a6062ae5ab7733d056e38adccdc6479a3079c  data/base.dict.yaml" | shasum -a 256 -c -
+          echo "5a6bb545d07140406208728aeed70706e84279daeee132f10b069cd6387a042a  data/8105.dict.yaml" | shasum -a 256 -c -
+
+      - name: 生成词库二进制（剥拼音段，键盘版）
+        run: |
+          mkdir -p resources
+          go run ./cmd/buildlex -data data -out resources/lexicon.t9lx -syllables=false
+          ls -l resources/
+
+      - name: 下载神经模型并校验 sha256
+        run: |
+          curl -fL -o resources/sentence-model.safetensors \
+            https://github.com/metasequoiaime/chinese-ime-lm/releases/download/model-v1/sentence-model.safetensors
+          echo "86ac529510cb3b4968a5e6ade83ec8080f5b34a0a681e75c362accbbd387d1c1  resources/sentence-model.safetensors" | shasum -a 256 -c -
+          cp resources/sentence-model.safetensors data/
+          cp resources/lexicon.t9lx data/
+          ls -l resources/
+
+      - name: 安装 nsgo 工具
+        run: |
+          go install github.com/nsgo-dev/nsgo/cmd/nsgo@v0.7.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          nsgo version || nsgo --version || true
+
+      - name: 单元测试
+        run: go test -short ./...
+
+      - name: 编译 iOS
+        run: nsgo build -target ios
+
+      - name: 找 IPA 并验结构
+        run: |
+          set -e
+          find dist -type f | head -50 || true
+          IPA=$(find dist -name '*.ipa' | head -1)
+          test -n "$IPA"
+          echo "IPA=$IPA" >> "$GITHUB_ENV"
+          unzip -l "$IPA"
+          unzip -l "$IPA" | grep -E 'Payload/[^/]+\.app/PlugIns/Keyboard\.appex/Keyboard$'
+          unzip -l "$IPA" | grep -E 'Keyboard\.appex/resources/lexicon\.t9lx$'
+          unzip -l "$IPA" | grep -E 'Keyboard\.appex/resources/sentence-model\.safetensors$'
+          rm -rf /tmp/ipa-check && mkdir /tmp/ipa-check
+          unzip -q "$IPA" -d /tmp/ipa-check
+          APP=$(echo /tmp/ipa-check/Payload/*.app)
+          echo "== 主 app MinimumOSVersion（须 ≤16）"
+          plutil -extract MinimumOSVersion raw "$APP/Info.plist"
+          echo "== 键盘扩展声明"
+          plutil -extract NSExtension.NSExtensionPointIdentifier raw \
+            "$APP/PlugIns/Keyboard.appex/Info.plist"
+          plutil -extract NSExtension.NSExtensionAttributes.PrimaryLanguage raw \
+            "$APP/PlugIns/Keyboard.appex/Info.plist"
+          plutil -extract NSExtension.NSExtensionAttributes.RequestsOpenAccess raw \
+            "$APP/PlugIns/Keyboard.appex/Info.plist"
+          plutil -extract MinimumOSVersion raw "$APP/PlugIns/Keyboard.appex/Info.plist"
+
+      - name: 伪签名（ldid 注入 entitlements，主 app 与 appex 分开）
+        run: |
+          brew install ldid
+          rm -rf /tmp/ipa-sign && mkdir /tmp/ipa-sign
+          unzip -q "$IPA" -d /tmp/ipa-sign
+          APP=$(echo /tmp/ipa-sign/Payload/*.app)
+          ldid -S"$GITHUB_WORKSPACE/entitlements.plist" "$APP/$(basename "$APP" .app)"
+          ldid -S"$GITHUB_WORKSPACE/entitlements-keyboard.plist" \
+            "$APP/PlugIns/Keyboard.appex/Keyboard"
+          cd /tmp/ipa-sign && zip -qr "$GITHUB_WORKSPACE/fastnine.ipa" Payload
+          ls -l "$GITHUB_WORKSPACE/fastnine.ipa"
+          shasum -a 256 "$GITHUB_WORKSPACE/fastnine.ipa"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fastnine-ipa
+          path: |
+            fastnine.ipa
+            dist/**/*.ipa
+          if-no-files-found: error
+
+      - name: 发布到 Release（公开可下载，免 artifact 认证）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ipa-$GITHUB_RUN_NUMBER"
+          gh release create "$TAG" fastnine.ipa \
+            --title "fastnine IPA #$GITHUB_RUN_NUMBER" \
+            --notes "九宫格拼音输入法 iOS IPA（伪签名，高权限安装）。装后：设置→通用→键盘→键盘→添加新键盘，选「九宫格」。" \
+          || gh release upload "$TAG" fastnine.ipa --clobber
