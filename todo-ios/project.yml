@@ -1,0 +1,68 @@
+name: Todo
+options:
+  bundleIdPrefix: com.lixining
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGNING_ALLOWED: "NO"
+    CODE_SIGNING_REQUIRED: "NO"
+targets:
+  TodoApp:
+    type: application
+    platform: iOS
+    sources:
+      - TodoApp
+      - Shared
+    entitlements:
+      path: TodoApp/TodoApp.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.lixining.todo
+        keychain-access-groups:
+          - group.com.lixining.todo
+    info:
+      path: TodoApp/Info.plist
+      properties:
+        CFBundleDisplayName: 待办
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        CFBundleURLTypes:
+          - CFBundleURLName: com.lixining.todo
+            CFBundleURLSchemes: [todoapp]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lixining.todo
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - target: TodoWidget
+        embed: true
+  TodoWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - TodoWidget
+      - Shared
+    entitlements:
+      path: TodoWidget/TodoWidget.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.lixining.todo
+        keychain-access-groups:
+          - group.com.lixining.todo
+    info:
+      path: TodoWidget/Info.plist
+      properties:
+        CFBundleDisplayName: 今日待办
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lixining.todo.widget
+        SKIP_INSTALL: "YES"
